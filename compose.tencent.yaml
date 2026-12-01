@@ -1,0 +1,50 @@
+# Keep secrets in a protected external env file; never commit them.
+# Run with a dedicated Compose project name, e.g. meter-reading.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: meter_reading
+      POSTGRES_USER: meter_reading
+      POSTGRES_PASSWORD: ${METER_DB_PASSWORD:?Set METER_DB_PASSWORD}
+    volumes:
+      - meter_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "meter_reading", "-d", "meter_reading"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    networks:
+      - data
+    restart: unless-stopped
+
+  meter:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://meter_reading:${METER_DB_PASSWORD:?Set METER_DB_PASSWORD}@postgres:5432/meter_reading
+      SUBMISSION_CODE: ${METER_SUBMISSION_CODE:?Set METER_SUBMISSION_CODE}
+      ADMIN_PASSWORD: ${METER_ADMIN_PASSWORD:?Set METER_ADMIN_PASSWORD}
+      PUBLIC_URL: ${METER_PUBLIC_URL:?Set METER_PUBLIC_URL}
+      PORT: "8080"
+    ports:
+      - "127.0.0.1:${METER_LOCAL_PORT:?Set an unused METER_LOCAL_PORT}:8080"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=3).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - data
+      - frontend
+    restart: unless-stopped
+
+networks:
+  frontend: {}
+  data:
+    internal: true
+
+volumes:
+  meter_pgdata: {}
